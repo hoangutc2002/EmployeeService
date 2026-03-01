@@ -1,0 +1,107 @@
+# Version của docker-compose syntax
+# 3.9 là version phổ biến, tương thích Docker Engine mới
+version: "3.9"
+
+services:
+  # =========================
+  # 1️⃣ PostgreSQL Database
+  # =========================
+  postgres:
+    # Sử dụng image chính thức của PostgreSQL version 16 từ Docker Hub
+    image: postgres:16
+
+    # Tên container sẽ hiển thị khi chạy docker ps
+    container_name: employee_postgres
+
+    # Biến môi trường dùng để cấu hình database khi container khởi tạo
+    environment:
+      # Tên database sẽ được tạo tự động
+      POSTGRES_DB: employee_db
+
+      # Username mặc định
+      POSTGRES_USER: postgres
+
+      # Password cho user postgres
+      POSTGRES_PASSWORD: postgres
+
+    # Mapping port: máy host -> container
+    # Host 5432 sẽ map vào 5432 bên trong container
+    ports:
+      - "5433:5432"
+
+    # Volume để lưu dữ liệu database
+    # Nếu container bị xóa, dữ liệu vẫn giữ lại
+    volumes:
+      - employee_pgdata:/var/lib/postgresql/data
+
+
+  # =========================
+  # 2️⃣ Redis Cache
+  # =========================
+  redis:
+    # Sử dụng Redis version 7
+    image: redis:7
+
+    container_name: employee_redis
+
+    # Map port Redis
+    ports:
+      - "6379:6379"
+
+
+  # =========================
+  # 3️⃣ ASP.NET Core API
+  # =========================
+  employee_api:
+    # Build image từ Dockerfile trong project API
+    build:
+      # Context là thư mục gốc solution
+      context: .
+
+      # Đường dẫn tới Dockerfile của API
+      dockerfile: EmployeeService.Api/Dockerfile
+
+    container_name: employee_api
+
+    # Biến môi trường truyền vào ASP.NET Core app
+    environment:
+      # Cho phép Kestrel lắng nghe mọi IP trong container ở port 8080
+      ASPNETCORE_URLS: http://+:8080
+
+      # Environment của .NET (Development / Staging / Production)
+      ASPNETCORE_ENVIRONMENT: Development
+
+      # Connection string đến PostgreSQL
+      # Lưu ý: Host=postgres (tên service) chứ không phải localhost
+      # Vì các container trong docker-compose giao tiếp bằng service name
+      ConnectionStrings__DefaultConnection: Host=postgres;Port=5432;Database=employee_db;Username=postgres;Password=postgres
+
+      # Redis connection string
+      Redis__ConnectionString: redis:6379
+
+      # Cấu hình JWT
+      Jwt__Issuer: EmployeeService
+      Jwt__Audience: EmployeeService.Client
+
+      # SecretKey phải đủ dài (>= 32 ký tự)
+      Jwt__SecretKey: CHANGE_THIS_TO_A_LONG_RANDOM_SECRET_KEY_32+
+
+      # Thời gian hết hạn token (phút)
+      Jwt__ExpireMinutes: "120"
+
+    # Map port API ra ngoài máy host
+    ports:
+      - "8080:8080"
+
+    # Đảm bảo postgres và redis chạy trước khi API start
+    depends_on:
+      - postgres
+      - redis
+
+
+# =========================
+# Volume Definition
+# =========================
+volumes:
+  # Tạo named volume để lưu dữ liệu PostgreSQL
+  employee_pgdata:
